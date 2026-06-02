@@ -65,7 +65,7 @@ export default function AdminView() {
       <div style={s.pageHd}>
         <div>
           <h1 style={s.title}>Admin View</h1>
-          <p style={s.sub}>Aktivitas seluruh tim — hanya Shierly yang bisa melihat ini</p>
+          <p style={s.sub}>Aktivitas seluruh tim — hanya admin yang bisa melihat ini</p>
         </div>
       </div>
 

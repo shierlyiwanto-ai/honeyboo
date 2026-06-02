@@ -20,19 +20,23 @@ export default function Planner() {
   useEffect(() => {
     fetchTasks()
     if (isAdmin) fetchProfiles()
-  }, [isAdmin])
+  }, [isAdmin, profile?.id, filterAssign])
 
   async function fetchTasks() {
+    if (!profile) return
+    console.log('[Planner] fetchTasks — isAdmin:', isAdmin, '| filterAssign:', filterAssign || '(semua)')
     setLoading(true)
     let q = supabase.from('tasks').select('*, assigned_profile:profiles!tasks_assigned_to_fkey(nama,avatar_initials)').order('due_date', { ascending: true })
-    if (!isAdmin) q = q.eq('assigned_to', profile.id)
-    const { data } = await q
+    if (isAdmin && filterAssign) q = q.eq('assigned_to', filterAssign)
+    const { data, error } = await q
+    console.log('[Planner] fetchTasks result — jumlah task:', data?.length ?? 0, '| error:', error?.message ?? null)
     setTasks(data || [])
     setLoading(false)
   }
 
   async function fetchProfiles() {
-    const { data } = await supabase.from('profiles').select('id,nama,avatar_initials').eq('role', 'member')
+    const { data, error } = await supabase.from('profiles').select('id,nama,avatar_initials').eq('role', 'member').order('nama', { ascending: true })
+    console.log('[Planner] fetchProfiles result — profiles:', data?.map(p => p.nama) ?? [], '| error:', error?.message ?? null)
     setProfiles(data || [])
   }
 
@@ -49,6 +53,7 @@ export default function Planner() {
   }
 
   async function toggleSelesai(task) {
+    setTasks(prev => prev.map(t => t.id === task.id ? { ...t, selesai: !task.selesai } : t))
     await supabase.from('tasks').update({ selesai: !task.selesai }).eq('id', task.id)
     fetchTasks()
   }
@@ -61,8 +66,7 @@ export default function Planner() {
 
   const today = new Date().toISOString().slice(0, 10)
   const filtered = tasks.filter(t =>
-    (!filterAssign || t.assigned_profile?.nama === filterAssign) &&
-    (!filterPlatform || t.platform === filterPlatform)
+    !filterPlatform || t.platform === filterPlatform
   )
   const late = tasks.filter(t => !t.selesai && t.due_date && t.due_date < today)
   const dueToday = tasks.filter(t => !t.selesai && t.due_date === today)
@@ -143,12 +147,28 @@ export default function Planner() {
       <div style={s.card}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
           <h3 style={s.cardTitle}>Daftar tugas</h3>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
             {isAdmin && (
-              <select style={s.filterSelect} value={filterAssign} onChange={e => setFilterAssign(e.target.value)}>
-                <option value="">Semua anggota</option>
-                {profiles.map(p => <option key={p.id}>{p.nama}</option>)}
-              </select>
+              <>
+                <button
+                  type="button"
+                  style={{ ...s.filterBtn, ...(filterAssign === '' ? s.filterBtnActive : {}) }}
+                  onClick={() => { console.log('[Planner] filter → Semua anggota'); setFilterAssign('') }}
+                >
+                  Semua anggota
+                </button>
+                {profiles.map(p => (
+                  <button
+                    type="button"
+                    key={p.id}
+                    style={{ ...s.filterBtn, ...(filterAssign === p.id ? s.filterBtnActive : {}) }}
+                    onClick={() => { const next = filterAssign === p.id ? '' : p.id; console.log('[Planner] filter →', p.nama, '| id:', p.id, '| action:', next ? 'select' : 'deselect'); setFilterAssign(next) }}
+                  >
+                    {p.nama}
+                  </button>
+                ))}
+                <div style={s.filterDivider} />
+              </>
             )}
             <select style={s.filterSelect} value={filterPlatform} onChange={e => setFilterPlatform(e.target.value)}>
               <option value="">Semua platform</option>
@@ -158,7 +178,11 @@ export default function Planner() {
         </div>
 
         {loading ? <div style={s.empty}>Memuat...</div> : filtered.length === 0 ? (
-          <div style={s.empty}>Belum ada tugas.</div>
+          <div style={s.empty}>
+            {filterAssign
+              ? `Tidak ada tugas untuk anggota ini.`
+              : 'Belum ada tugas.'}
+          </div>
         ) : filtered.map(task => {
           const pf = PF_COLOR[task.platform] || { bg: '#F1EFE8', color: '#5F5E5A' }
           const isLate = !task.selesai && task.due_date && task.due_date < today
@@ -209,6 +233,9 @@ const s = {
   input: { width: '100%', padding: '8px 11px', border: '0.5px solid #D3D1C7', borderRadius: 8, fontSize: 13, boxSizing: 'border-box', background: '#FAFAF8', fontFamily: 'inherit' },
   btnPrimary: { padding: '8px 16px', background: '#D85A30', color: '#fff', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 500, cursor: 'pointer' },
   filterSelect: { padding: '5px 10px', border: '0.5px solid #D3D1C7', borderRadius: 8, fontSize: 12, background: '#fff', fontFamily: 'inherit' },
+  filterBtn: { padding: '4px 11px', border: '0.5px solid #D3D1C7', borderRadius: 20, fontSize: 12, background: '#fff', cursor: 'pointer', color: '#5F5E5A', fontFamily: 'inherit', whiteSpace: 'nowrap' },
+  filterBtnActive: { background: '#D85A30', color: '#fff', borderColor: '#D85A30', fontWeight: 500 },
+  filterDivider: { width: 1, height: 20, background: '#D3D1C7', margin: '0 2px' },
   taskRow: { display: 'flex', alignItems: 'center', gap: 9, padding: '8px 0', borderBottom: '0.5px solid #F1EFE8' },
   chk: { width: 16, height: 16, borderRadius: 4, border: '0.5px solid #D3D1C7', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   chkDone: { background: '#EAF3DE', borderColor: '#97C459' },
